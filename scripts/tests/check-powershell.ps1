@@ -34,27 +34,98 @@ foreach ($file in $scripts) {
 # Dot-sourcing defines the functions without deploying.
 . (Join-Path $PSScriptRoot '..\deploy-synology.ps1')
 
-$before = $failures
-$command = Get-RemoteInstallCommand -AppDir '/volume2/docker/draftmylisting' -SettingsPath '/volume2/docker/draftmylisting-config/runtime.env' -WithSettings $true
-$expected = @(
-    'set -eu; umask 077; mkdir -p /volume2/docker/draftmylisting-config;'
-    'mv -f /tmp/draftmylisting-runtime.env /volume2/docker/draftmylisting-config/runtime.env;'
-    'tar xf /tmp/draftmylisting-release.tar -C /volume2/docker/draftmylisting.staging;'
-    'DML_ROOT=/volume2/docker/draftmylisting DML_SETTINGS=/volume2/docker/draftmylisting-config/runtime.env bash /volume2/docker/draftmylisting.staging/scripts/install-on-nas.sh /volume2/docker/draftmylisting.staging'
-)
-foreach ($part in $expected) {
-    if (-not $command.Contains($part)) {
-        Write-Failure "remote command is missing: $part"
+function Test-Throw {
+    # Passes when the action throws a message matching the pattern.
+    param([string]$Name, [string]$Pattern, [scriptblock]$Action)
+    try {
+        & $Action | Out-Null
+        Write-Failure "$Name was accepted"
+    }
+    catch {
+        if ($_.Exception.Message -match $Pattern) { Write-Output "  ok    refuses $Name" }
+        else { Write-Failure "${Name}: unexpected error: $($_.Exception.Message)" }
     }
 }
-if ($command.Contains('"')) {
-    Write-Failure 'remote command contains a double quote'
+
+$root = '/volume2/docker/draftmylisting'
+$settings = '/volume2/Sidecar/draftmylisting/runtime.env'
+$paths = Get-RemotePath -AppRoot $root -SettingsPath $settings
+
+$before = $failures
+$commands = @{
+    prepare             = Get-RemotePrepareCommand -Paths $paths -WithSettings $true
+    prepareCodeOnly     = Get-RemotePrepareCommand -Paths $paths -WithSettings $false
+    install             = Get-RemoteInstallCommand -Paths $paths -WithSettings $true
+    installCodeOnly     = Get-RemoteInstallCommand -Paths $paths -WithSettings $false
+    cleanUpAfterFailure = Get-RemoteCleanupCommand -Paths $paths
 }
-$withoutSettings = Get-RemoteInstallCommand -AppDir '/volume2/docker/draftmylisting' -SettingsPath '/volume2/docker/draftmylisting-config/runtime.env' -WithSettings $false
-if ($withoutSettings.Contains('draftmylisting-runtime.env')) {
-    Write-Failure 'remote command moves a settings file that was not uploaded'
+$leftovers = "$root/app.staging $root/app.staging.tar $settings.upload"
+$expected = @{
+    prepare             = @(
+        "rm -rf $leftovers; mkdir -p $root;"
+        'umask 077; if [ ! -d /volume2/Sidecar/draftmylisting ]; then sudo -n /usr/local/bin/docker run --rm'
+        'chown $U:$G /v/Sidecar /v/Sidecar/draftmylisting && chmod 700 /v/Sidecar /v/Sidecar/draftmylisting'
+    )
+    install             = @(
+        "set -eu; trap 'rm -rf $leftovers' EXIT;"
+        "tar xf $root/app.staging.tar -C $root/app.staging;"
+        "chmod 600 $settings.upload; mv -f $settings.upload $settings;"
+        "DML_ROOT=$root DML_SETTINGS=$settings bash $root/app.staging/scripts/install-on-nas.sh $root/app.staging"
+    )
+    installCodeOnly     = @("trap 'rm -rf $leftovers' EXIT;")
+    cleanUpAfterFailure = @("rm -rf $leftovers")
 }
-if ($failures -eq $before) { Write-Output '  ok    remote install command' }
+foreach ($name in $expected.Keys) {
+    foreach ($part in $expected[$name]) {
+        if (-not $commands[$name].Contains($part)) { Write-Failure "$name command is missing: $part" }
+    }
+}
+foreach ($name in $commands.Keys) {
+    if ($commands[$name].Contains('"')) { Write-Failure "$name command contains a double quote" }
+    if ($commands[$name] -match '/tmp|/volume1|~|\$HOME') { Write-Failure "$name command leaves volume 2" }
+}
+if ($commands.prepareCodeOnly.Contains('docker run')) {
+    Write-Failure 'prepare command touches the settings folder when no settings are uploaded'
+}
+if ($commands.installCodeOnly.Contains('mv -f')) {
+    Write-Failure 'install command moves a settings file that was not uploaded'
+}
+if ($failures -eq $before) { Write-Output '  ok    remote commands' }
+
+Test-Throw 'settings in the shared docker folder' 'must be /volume2/Sidecar/' {
+    Get-RemotePath -AppRoot $root -SettingsPath '/volume2/docker/draftmylisting-config/runtime.env'
+}
+Test-Throw 'an app folder on volume 1' 'must be /volume2/docker/' {
+    Get-RemotePath -AppRoot '/volume1/docker/draftmylisting' -SettingsPath $settings
+}
+Test-Throw 'an app folder that climbs out' 'must be /volume2/docker/' {
+    Get-RemotePath -AppRoot '/volume2/docker/..' -SettingsPath $settings
+}
+
+# The NAS address and port (nas-ssh.ps1). 192.0.2.x is reserved for documentation.
+$config = (New-TemporaryFile).FullName
+try {
+    $cases = @(
+        @{ Name = 'Host and Port lines'; Text = "Host 192.0.2.1`nPort 2222"; NasHost = ''; SshPort = 0; Want = '192.0.2.1:2222' }
+        @{ Name = 'key=value lines'; Text = "# NAS`nhost=192.0.2.1`nport = 2222"; NasHost = ''; SshPort = 0; Want = '192.0.2.1:2222' }
+        @{ Name = 'HostName over a nickname'; Text = "Host nas`nHostName 192.0.2.1`nPort 2222"; NasHost = ''; SshPort = 0; Want = '192.0.2.1:2222' }
+        @{ Name = 'command-line values first'; Text = "Host 192.0.2.1`nPort 2222"; NasHost = '192.0.2.9'; SshPort = 0; Want = '192.0.2.9:2222' }
+    )
+    foreach ($case in $cases) {
+        Set-Content -LiteralPath $config -Value $case.Text
+        $nas = Resolve-NasSsh -Path $config -NasHost $case.NasHost -SshPort $case.SshPort
+        if ("$($nas.Host):$($nas.Port)" -eq $case.Want) { Write-Output "  ok    SSH settings: $($case.Name)" }
+        else { Write-Failure "SSH settings: $($case.Name) gave $($nas.Host):$($nas.Port)" }
+    }
+    Set-Content -LiteralPath $config -Value 'Port 2222'
+    Test-Throw 'SSH settings with no address' 'has no address' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
+    Set-Content -LiteralPath $config -Value "Host 192.0.2.1`nPort 99999"
+    Test-Throw 'SSH settings with a bad port' 'has no port' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
+}
+finally {
+    Remove-Item -LiteralPath $config -Force
+}
+Test-Throw 'a missing SSH settings file' 'SSH settings file not found' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $inside = Join-Path $repo 'docker-compose.yml'

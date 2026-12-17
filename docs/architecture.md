@@ -317,8 +317,8 @@ flowchart LR
     subgraph nas["Synology NAS (DSM 7.1)"]
         proxy["DSM reverse proxy<br/>listings.&lt;household-ddns&gt;:1519<br/>TLS: existing Let's Encrypt cert"]
         app["draftmylisting container<br/>listens on 127.0.0.1 only<br/>host networking, like job-agent"]
-        data[("/volume2/docker/draftmylisting-data<br/>SQLite, photos, logs")]
-        cfg[("/volume2/docker/draftmylisting<br/>code, settings file (eBay keys)")]
+        data[("/volume2/docker/draftmylisting<br/>code, SQLite, photos, logs")]
+        cfg[("/volume2/Sidecar/draftmylisting<br/>settings file (eBay keys), outside shared folders")]
     end
     ebay["eBay APIs"]
     internet --> router --> proxy -->|"HTTP loopback"| app

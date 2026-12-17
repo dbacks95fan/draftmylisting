@@ -33,6 +33,8 @@ EOF
 cat >"$BIN/docker" <<'EOF'
 #!/bin/bash
 echo "docker $*" >>"$CALLS"
+[ "$1" = image ] && exit "${STUB_PRUNE_EXIT:-0}"
+exit 0
 EOF
 # curl stub: prints STUB_HEALTH (default 200) as the status code.
 cat >"$BIN/curl" <<'EOF'
@@ -44,8 +46,11 @@ chmod +x "$BIN"/*
 
 no_compose() { ! grep -q "^compose" "$CALLS"; }
 
-APP="$TMP/app"
-DATA="$TMP/data"
+no_prune() { ! grep -q "^docker image prune" "$CALLS"; }
+
+ROOT="$TMP/draftmylisting"
+APP="$ROOT/app"
+DATA="$ROOT/data"
 SETTINGS="$TMP/config/runtime.env"
 
 good_settings() {
@@ -73,17 +78,17 @@ make_release() { # files to include beyond docker-compose.yml
 run_install() { # extra env assignments...
 	: >"$CALLS"
 	env "$@" PATH="$BIN:$PATH" SUDO="" COMPOSE="$BIN/docker-compose" DOCKER="$BIN/docker" \
-		DML_ROOT="$APP" DML_DATA="$DATA" DML_SETTINGS="$SETTINGS" HEALTH_TRIES=2 HEALTH_WAIT=0 \
+		DML_ROOT="$ROOT" DML_SETTINGS="$SETTINGS" HEALTH_TRIES=2 HEALTH_WAIT=0 \
 		bash "$INSTALL" "$STAGING" >"$TMP/out.log" 2>&1
 }
 
 echo "refuses bad settings before changing anything"
-rm -rf "$APP" "$TMP/config"
+rm -rf "$ROOT" "$TMP/config"
 STAGING=$(make_release src/server.ts)
 run_install
 check "missing settings file fails" [ $? -ne 0 ]
 check "  and says how to fix it" grep -q "settings file .* is missing" "$TMP/out.log"
-check "  and installs nothing" [ ! -e "$APP" ]
+check "  and installs nothing" [ ! -e "$ROOT" ]
 
 for bad in "DRAFTMYLISTING_PUBLIC_URL=http://listings.example.net" \
 	"DRAFTMYLISTING_HOUSEHOLD_PASSWORD=short" \
@@ -97,7 +102,7 @@ for bad in "DRAFTMYLISTING_PUBLIC_URL=http://listings.example.net" \
 done
 
 echo "a good deploy"
-rm -rf "$APP" "$DATA"
+rm -rf "$ROOT"
 good_settings
 STAGING=$(make_release src/server.ts src/old.ts)
 run_install
@@ -112,11 +117,14 @@ check "runs the container as this user" grep -qx "DRAFTMYLISTING_UID=$(id -u)" "
 check "starts it with compose" grep -q "^compose -f $APP/docker-compose.yml -p draftmylisting up -d --build" "$CALLS"
 check "polls the health port from the settings" grep -q "^curl http://127.0.0.1:8431/healthz" "$CALLS"
 check "runs dml health in the container" grep -q "^docker exec draftmylisting dml health" "$CALLS"
+check "prunes the images earlier deploys left behind" grep -qx "docker image prune -f" "$CALLS"
 
 echo "a redeploy"
+echo "kept" >"$DATA/draftmylisting.db"
 STAGING=$(make_release src/server.ts)
 run_install
 check "succeeds" [ $? -eq 0 ]
+check "keeps the data" grep -qx "kept" "$DATA/draftmylisting.db"
 check "deletes a file the release no longer has" [ ! -e "$APP/src/old.ts" ]
 check "keeps the compose values" [ -f "$APP/.env" ]
 
@@ -134,6 +142,14 @@ STAGING=$(make_release src/server.ts)
 run_install STUB_HEALTH=000
 check "fails" [ $? -ne 0 ]
 check "  and shows the container logs" grep -q "^compose .* logs --tail 40" "$CALLS"
+check "  and removes the staging folder" [ ! -e "$STAGING" ]
+check "  and keeps old images for investigating" no_prune
+
+echo "images that cannot be pruned"
+STAGING=$(make_release src/server.ts)
+run_install STUB_PRUNE_EXIT=1
+check "still deploys" [ $? -eq 0 ]
+check "  and says so" grep -q "WARN  could not prune old images" "$TMP/out.log"
 
 if [ "$FAILS" -eq 0 ]; then
 	echo "all checks passed"

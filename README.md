@@ -30,10 +30,12 @@ server and the eBay connection.
 ## Deploy to the NAS
 
 From the Windows workstation, with the NAS SSH key at `%USERPROFILE%\.ssh\nas_key`
-(the same key and `DockerDeploy` user as job-agent, SSH port 7070):
+(the same key and `DockerDeploy` user as job-agent) and the NAS address and SSH
+port in `C:\Sidecar\nas-ssh\.config`, as two lines: `Host <address>` and
+`Port <number>`. `-NasHost` and `-SshPort` override the file.
 
 1. **Settings file.** Copy [`.env.example`](.env.example) to a file **outside the
-   repo**, for example `C:\Repos\.config\draftmylisting\runtime.env`, and fill in
+   repo**, `C:\Sidecar\draftmylisting\runtime.env`, and fill in
    at least `DRAFTMYLISTING_PUBLIC_URL` (the `https://…:1519` address from step 3),
    `DRAFTMYLISTING_HOUSEHOLD_PASSWORD` (12+ characters) and the `EBAY_*`
    production keys. Leave `DRAFTMYLISTING_DATA_DIR` empty; the container sets it.
@@ -41,17 +43,18 @@ From the Windows workstation, with the NAS SSH key at `%USERPROFILE%\.ssh\nas_ke
    whenever they change:
 
    ```powershell
-   .\scripts\deploy-synology.ps1 -NasHost <nas-address> -SettingsFile C:\Repos\.config\draftmylisting\runtime.env
-   .\scripts\deploy-synology.ps1 -NasHost <nas-address>      # later deploys
+   .\scripts\deploy-synology.ps1 -SettingsFile C:\Sidecar\draftmylisting\runtime.env
+   .\scripts\deploy-synology.ps1      # later deploys
    ```
 
-   `$env:DRAFTMYLISTING_NAS_HOST` can stand in for `-NasHost`. The NAS side
-   ([`scripts/install-on-nas.sh`](scripts/install-on-nas.sh)) checks the
-   settings before changing anything, puts the code in
-   `/volume2/docker/draftmylisting`, keeps data in
-   `/volume2/docker/draftmylisting-data` and settings in
-   `/volume2/docker/draftmylisting-config` (both owner-only), starts the
-   container as the deploy user and waits for its health check.
+   Everything on the NAS stays on volume 2. The code goes in
+   `/volume2/docker/draftmylisting/app` and data in
+   `/volume2/docker/draftmylisting/data` (owner-only). The settings go in
+   `/volume2/Sidecar/draftmylisting` (owner-only), outside every shared folder.
+   The NAS side ([`scripts/install-on-nas.sh`](scripts/install-on-nas.sh)) checks
+   the settings before replacing the code, starts the container as the deploy
+   user, waits for its health check, then prunes untagged Docker images. Uploads
+   are removed whether the deploy passes or fails.
 3. **Public address (once, in DSM).** Control Panel → Login Portal → Advanced →
    Reverse Proxy → Create: source `HTTPS`, a new subdomain on your DDNS domain,
    port `1519`; destination `HTTP`, `localhost`, port `8430`. Assign a

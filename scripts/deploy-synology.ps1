@@ -2,44 +2,92 @@
 # Deploys a committed revision of DraftMyListing to the Synology NAS over SSH: ships the code,
 # optionally the settings file, then runs scripts/install-on-nas.sh there.
 #
-#   .\scripts\deploy-synology.ps1 -NasHost <nas-address>
-#   .\scripts\deploy-synology.ps1 -NasHost <nas-address> -SettingsFile C:\Repos\.config\draftmylisting\runtime.env
+#   .\scripts\deploy-synology.ps1
+#   .\scripts\deploy-synology.ps1 -SettingsFile C:\Sidecar\draftmylisting\runtime.env
 #
-# -NasHost can also come from the DRAFTMYLISTING_NAS_HOST environment variable, so the address
-# never has to be written into this public repository.
+# The NAS address and SSH port come from C:\Sidecar\nas-ssh\.config (see nas-ssh.ps1), so neither
+# is ever written into this public repository. Everything sent to the NAS stays on volume 2, and
+# the settings never pass through a shared folder or /tmp.
 
 [CmdletBinding()]
 param(
-    [string]$NasHost = $env:DRAFTMYLISTING_NAS_HOST,
-    # The NAS listens for SSH on 7070, not the default 22.
-    [int]$SshPort = 7070,
+    # Either one given here wins over the SSH settings file.
+    [string]$NasHost = '',
+    [int]$SshPort = 0,
+    [string]$SshConfigPath = 'C:\Sidecar\nas-ssh\.config',
     [string]$SshKeyPath = (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.ssh\nas_key'),
     [string]$Ref = 'HEAD',
     [string]$RemoteUser = 'DockerDeploy',
-    [string]$AppDir = '/volume2/docker/draftmylisting',
-    [string]$SettingsPath = '/volume2/docker/draftmylisting-config/runtime.env',
+    # Holds app/ (the code, replaced on every deploy) and data/ (kept).
+    [string]$AppRoot = '/volume2/docker/draftmylisting',
+    # Outside every shared folder, so File Station and SMB never show it.
+    [string]$SettingsPath = '/volume2/Sidecar/draftmylisting/runtime.env',
     # A local settings file to upload first. Must live outside the repository.
     [string]$SettingsFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WindowsTools.ps1')
+. (Join-Path $PSScriptRoot 'nas-ssh.ps1')
+
+# The remote commands below hold no double quotes: Windows PowerShell strips them from arguments
+# to native programs. Get-RemotePath only lets through paths that need no quoting.
+
+function Get-RemotePath {
+    # Every path a deploy uses on the NAS. Refuses one outside the project's own folders, because
+    # the commands below delete and replace what is there.
+    param([string]$AppRoot, [string]$SettingsPath)
+    $name = '[A-Za-z0-9][A-Za-z0-9._-]*'
+    if ($AppRoot -cnotmatch "^/volume2/docker/$name\z") {
+        throw "The app folder must be /volume2/docker/<folder>, not $AppRoot."
+    }
+    if ($SettingsPath -cnotmatch "^/volume2/Sidecar/$name/$name\z") {
+        throw "The settings file must be /volume2/Sidecar/<folder>/<file>, not $SettingsPath."
+    }
+    @{
+        Root           = $AppRoot
+        Staging        = "$AppRoot/app.staging"
+        Release        = "$AppRoot/app.staging.tar"
+        Settings       = $SettingsPath
+        SettingsFolder = $SettingsPath.Substring(0, $SettingsPath.LastIndexOf('/'))
+        SettingsUpload = "$SettingsPath.upload"
+    }
+}
+
+function Get-RemoteCleanupCommand {
+    # Removes what a deploy uploads or unpacks, never the installed app, its data or its settings.
+    param([hashtable]$Paths)
+    "rm -rf $($Paths.Staging) $($Paths.Release) $($Paths.SettingsUpload)"
+}
+
+function Get-RemotePrepareCommand {
+    # Clears leftovers of an interrupted deploy and makes the folders the uploads go into.
+    param([hashtable]$Paths, [bool]$WithSettings)
+    $command = "set -eu; $(Get-RemoteCleanupCommand -Paths $Paths); mkdir -p $($Paths.Root); "
+    if ($WithSettings) {
+        # /volume2 itself belongs to root and DockerDeploy's sudo covers docker only, so a missing
+        # folder is made by a one-off root container, then handed to the deploy user (700).
+        $folder = $Paths.SettingsFolder
+        $inner = $folder -replace '^/volume2', '/v'
+        $command += ('umask 077; if [ ! -d {0} ]; then sudo -n /usr/local/bin/docker run --rm ' +
+            '-e U=$(id -u) -e G=$(id -g) -v /volume2:/v alpine sh -c ''mkdir -p {1} && ' +
+            'chown $U:$G /v/Sidecar {1} && chmod 700 /v/Sidecar {1}''; fi; ') -f $folder, $inner
+    }
+    $command
+}
 
 function Get-RemoteInstallCommand {
-    # One line for ssh. No double quotes: Windows PowerShell strips them from arguments to
-    # native programs, and none of these paths contain spaces.
-    param([string]$AppDir, [string]$SettingsPath, [bool]$WithSettings)
-    $staging = "$AppDir.staging"
-    $settingsDir = Split-Path -Parent $SettingsPath
-    $settingsDir = $settingsDir -replace '\\', '/'
-    $command = 'set -eu; '
+    # Unpacks the uploaded release and runs the installer from it. The EXIT trap clears the uploads
+    # whether the install passes or fails, and keeps its exit status.
+    param([hashtable]$Paths, [bool]$WithSettings)
+    $staging = $Paths.Staging
+    $command = "set -eu; trap '$(Get-RemoteCleanupCommand -Paths $Paths)' EXIT; " +
+    "mkdir -p $staging; tar xf $($Paths.Release) -C $staging; "
     if ($WithSettings) {
-        # umask 077 so the file is never readable by anyone else, even for a moment.
-        $command += "umask 077; mkdir -p $settingsDir; mv -f /tmp/draftmylisting-runtime.env $SettingsPath; chmod 600 $SettingsPath; "
+        $command += "chmod 600 $($Paths.SettingsUpload); mv -f $($Paths.SettingsUpload) $($Paths.Settings); "
     }
-    $command += "rm -rf $staging; mkdir -p $staging; " +
-    "tar xf /tmp/draftmylisting-release.tar -C $staging; rm -f /tmp/draftmylisting-release.tar; " +
-    "DML_ROOT=$AppDir DML_SETTINGS=$SettingsPath bash $staging/scripts/install-on-nas.sh $staging"
+    $command += "DML_ROOT=$($Paths.Root) DML_SETTINGS=$($Paths.Settings) " +
+    "bash $staging/scripts/install-on-nas.sh $staging"
     $command
 }
 
@@ -49,16 +97,15 @@ function Assert-OutsideRepository {
     $full = (Resolve-Path -LiteralPath $Path).Path
     $root = (Resolve-Path -LiteralPath $Repo).Path.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
     if ($full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "The settings file $full is inside the repository. Keep it outside, e.g. C:\Repos\.config\draftmylisting\runtime.env."
+        throw "The settings file $full is inside the repository. Keep it outside, e.g. C:\Sidecar\draftmylisting\runtime.env."
     }
     $full
 }
 
 # Dot-sourcing this file (as tests would) only defines the functions above.
 if ($MyInvocation.InvocationName -ne '.') {
-    if ([string]::IsNullOrWhiteSpace($NasHost)) {
-        throw 'Give the NAS address with -NasHost or set DRAFTMYLISTING_NAS_HOST.'
-    }
+    $nas = Resolve-NasSsh -Path $SshConfigPath -NasHost $NasHost -SshPort $SshPort
+    $paths = Get-RemotePath -AppRoot $AppRoot -SettingsPath $SettingsPath
     $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $dirty = git -C $repo status --porcelain
     if ($dirty) {
@@ -68,33 +115,43 @@ if ($MyInvocation.InvocationName -ne '.') {
     if ($SettingsFile -ne '') {
         $settingsLocal = Assert-OutsideRepository -Path $SettingsFile -Repo $repo
     }
+    $withSettings = $settingsLocal -ne ''
 
-    $work = Join-Path ([System.IO.Path]::GetTempPath()) ('draftmylisting-' + [guid]::NewGuid().ToString())
-    New-Item -ItemType Directory -Path $work | Out-Null
-    $target = "$RemoteUser@$NasHost"
+    $scp = Get-WindowsTool scp
+    $ssh = Get-WindowsTool ssh
+    $target = "$RemoteUser@$($nas.Host)"
+    $release = Join-Path ([System.IO.Path]::GetTempPath()) ('draftmylisting-' + [guid]::NewGuid().ToString() + '.tar')
+    $uploading = $false
     try {
         # git archive ships only committed files, so an uncommitted secret can never be deployed.
-        $release = Join-Path $work 'draftmylisting-release.tar'
         git -C $repo archive --format=tar --output=$release $Ref
         if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 
-        $scp = Get-WindowsTool scp
-        $ssh = Get-WindowsTool ssh
-        $files = @($release)
-        if ($settingsLocal -ne '') {
-            $settingsCopy = Join-Path $work 'draftmylisting-runtime.env'
-            Copy-Item -LiteralPath $settingsLocal -Destination $settingsCopy
-            $files += $settingsCopy
-        }
-        # -O: the classic SCP protocol. OpenSSH 9+ defaults to SFTP, which this NAS has off.
-        & $scp -O -P $SshPort -i $SshKeyPath @files "${target}:/tmp/"
-        if ($LASTEXITCODE -ne 0) { throw 'Copying the release to the NAS failed' }
+        & $ssh -p $nas.Port -i $SshKeyPath $target (Get-RemotePrepareCommand -Paths $paths -WithSettings $withSettings)
+        if ($LASTEXITCODE -ne 0) { throw 'Preparing the folders on the NAS failed' }
 
-        $command = Get-RemoteInstallCommand -AppDir $AppDir -SettingsPath $SettingsPath -WithSettings ($settingsLocal -ne '')
-        & $ssh -p $SshPort -i $SshKeyPath $target $command
+        $uploading = $true
+        # -O: the classic SCP protocol. OpenSSH 9+ defaults to SFTP, which this NAS has off.
+        & $scp -O -P $nas.Port -i $SshKeyPath $release "${target}:$($paths.Release)"
+        if ($LASTEXITCODE -ne 0) { throw 'Copying the release to the NAS failed' }
+        if ($withSettings) {
+            # Straight into the owner-only folder, so nobody else can read it at any point.
+            & $scp -O -P $nas.Port -i $SshKeyPath $settingsLocal "${target}:$($paths.SettingsUpload)"
+            if ($LASTEXITCODE -ne 0) { throw 'Copying the settings to the NAS failed' }
+        }
+        # From here the install command clears the uploads itself.
+        $uploading = $false
+
+        & $ssh -p $nas.Port -i $SshKeyPath $target (Get-RemoteInstallCommand -Paths $paths -WithSettings $withSettings)
         if ($LASTEXITCODE -ne 0) { throw "Install on the NAS failed (exit $LASTEXITCODE)" }
     }
     finally {
-        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $release -Force -ErrorAction SilentlyContinue
+        if ($uploading) {
+            & $ssh -p $nas.Port -i $SshKeyPath $target (Get-RemoteCleanupCommand -Paths $paths)
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Could not remove the partial upload from the NAS. The next deploy removes it, or delete $($paths.Release) and $($paths.SettingsUpload) there."
+            }
+        }
     }
 }

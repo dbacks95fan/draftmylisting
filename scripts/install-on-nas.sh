@@ -5,17 +5,19 @@
 #
 #   bash install-on-nas.sh <unpacked-release-folder>
 #
-# Called by scripts/deploy-synology.ps1. Three folders on /volume2, none inside
+# Called by scripts/deploy-synology.ps1. Three places on /volume2, none inside
 # another, so a deploy can replace the code without touching settings or data:
-#   code      /volume2/docker/draftmylisting
-#   data      /volume2/docker/draftmylisting-data        (database, logs)
-#   settings  /volume2/docker/draftmylisting-config/runtime.env
+#   code      /volume2/docker/draftmylisting/app
+#   data      /volume2/docker/draftmylisting/data        (database, logs)
+#   settings  /volume2/Sidecar/draftmylisting/runtime.env
+# The settings hold secrets, so they sit outside the docker shared folder.
 set -euo pipefail
 
 STAGING="${1:?usage: install-on-nas.sh <unpacked-release-folder>}"
-APP="${DML_ROOT:-/volume2/docker/draftmylisting}"
-DATA="${DML_DATA:-/volume2/docker/draftmylisting-data}"
-SETTINGS="${DML_SETTINGS:-/volume2/docker/draftmylisting-config/runtime.env}"
+ROOT="${DML_ROOT:-/volume2/docker/draftmylisting}"
+APP="$ROOT/app"
+DATA="$ROOT/data"
+SETTINGS="${DML_SETTINGS:-/volume2/Sidecar/draftmylisting/runtime.env}"
 # DSM 7.1 has the standalone docker-compose v1 and no `docker compose`.
 COMPOSE="${COMPOSE:-/usr/local/bin/docker-compose}"
 DOCKER="${DOCKER:-/usr/local/bin/docker}"
@@ -110,4 +112,9 @@ echo "PASS  DraftMyListing answers its health check"
 # Server and eBay together; an eBay problem is reported, not fatal.
 # shellcheck disable=SC2086
 $SUDO $DOCKER exec draftmylisting dml health || warn "dml health reported a problem (see above)"
+
+# Each deploy rebuilds the image and leaves the previous one untagged. Only after
+# a healthy start, so a failed deploy keeps what is needed to investigate.
+# shellcheck disable=SC2086
+$SUDO $DOCKER image prune -f >/dev/null || warn "could not prune old images"
 echo "DONE  MCP endpoint: ${url%/}/mcp (reachable once DSM's reverse proxy entry exists)"
