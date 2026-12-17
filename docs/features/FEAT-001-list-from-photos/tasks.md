@@ -4,7 +4,7 @@
 
 - [x] T1 — Migration 002, pricing and schedule rules (design §4, §5; AC-6, 9)
       Done when: the migration applies to a version 1 database; unit tests pass, including both daylight saving changes.
-- [ ] T2 — Gateway: research reads, photo upload, listing request, validate and create (design §2, §5; AC-4, 8, 9)
+- [x] T2 — Gateway: research reads, photo upload, listing request, validate and create (design §2, §5; AC-4, 8, 9)
       Done when: unit tests pass for the request shape, guards and each failure kind.
 - [ ] T3 — Drafts and photos (design §5; AC-1..7, 10, 11)
       Done when: unit tests pass for the gate, missing list, prices, photo order, dry run, create, lost answer and repeat.
