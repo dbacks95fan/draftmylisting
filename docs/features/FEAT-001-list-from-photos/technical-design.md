@@ -4,7 +4,7 @@
 > Implements: FR-DRAFT-001..013, 018; FR-PRICE-001..003, 005..009, 013..015, 017, 018;
 > FR-PHOTO-001, 002, 004; FR-TERMS-002..008, 010; FR-SCHED-001..006; FR-ASST-004..006
 > Realizes: UC-01 (main flow) · Screens: SCR-CHAT-001, 003, 004 (and SCR-WEB-003, see D-2)
-> Status: Draft, designed while Sobe was away; D-1 to D-4 need review · Date: 2026-12-17
+> Status: Built and tested against a stand-in for eBay; D-1 to D-4 need Sobe's review · Date: 2026-12-17
 
 ## 1. Intent
 
@@ -137,3 +137,8 @@ refuses edits, and a retry repeats the same request with the same idempotency ke
   HEIC conversion and blur checks (FEAT-004); deleting drafts (FEAT-008); cancelling (FEAT-011).
   Keep creation off until FEAT-007's daily cap and FEAT-011 exist, or accept doing both by hand.
 - Trading cards need condition descriptors, which eBay will reject without; not supported yet.
+- **Not verified:** the upload page on a real phone, and whether the assistants follow the tool
+  descriptions with real member phrasing (FR-ASST-006); both need the deployed server.
+- `add_photos` and `check_photo` fetch any https link a signed-in assistant gives them, which could
+  include addresses on the home network. Only image files are kept. Limit this before others use it.
+- Sign-ins are still held in memory (FEAT-002), so every deploy or restart means reconnecting.

@@ -12,5 +12,5 @@
       Done when: tool and page tests pass, including used, expired and unknown links.
 - [x] T5 — End-to-end: UC-01 through the MCP client, in dry run and with creation on (AC-12)
       Done when: the end-to-end test passes.
-- [ ] T6 — Settings, installer, docs, then verify every acceptance criterion
+- [x] T6 — Settings, installer, docs, then verify every acceptance criterion
       Done when: `npm run check` and the install script tests pass, and the container starts with the new settings.
