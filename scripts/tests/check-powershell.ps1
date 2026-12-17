@@ -92,13 +92,13 @@ if ($commands.installCodeOnly.Contains('mv -f')) {
 }
 if ($failures -eq $before) { Write-Output '  ok    remote commands' }
 
-Test-Throw 'settings in the shared docker folder' 'must be /volume2/Sidecar/' {
+Test-Throw -Name 'settings in the shared docker folder' -Pattern 'must be /volume2/Sidecar/' -Action {
     Get-RemotePath -AppRoot $root -SettingsPath '/volume2/docker/draftmylisting-config/runtime.env'
 }
-Test-Throw 'an app folder on volume 1' 'must be /volume2/docker/' {
+Test-Throw -Name 'an app folder on volume 1' -Pattern 'must be /volume2/docker/' -Action {
     Get-RemotePath -AppRoot '/volume1/docker/draftmylisting' -SettingsPath $settings
 }
-Test-Throw 'an app folder that climbs out' 'must be /volume2/docker/' {
+Test-Throw -Name 'an app folder that climbs out' -Pattern 'must be /volume2/docker/' -Action {
     Get-RemotePath -AppRoot '/volume2/docker/..' -SettingsPath $settings
 }
 
@@ -118,14 +118,14 @@ try {
         else { Write-Failure "SSH settings: $($case.Name) gave $($nas.Host):$($nas.Port)" }
     }
     Set-Content -LiteralPath $config -Value 'Port 2222'
-    Test-Throw 'SSH settings with no address' 'has no address' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
+    Test-Throw -Name 'SSH settings with no address' -Pattern 'has no address' -Action { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
     Set-Content -LiteralPath $config -Value "Host 192.0.2.1`nPort 99999"
-    Test-Throw 'SSH settings with a bad port' 'has no port' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
+    Test-Throw -Name 'SSH settings with a bad port' -Pattern 'has no port' -Action { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
 }
 finally {
     Remove-Item -LiteralPath $config -Force
 }
-Test-Throw 'a missing SSH settings file' 'SSH settings file not found' { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
+Test-Throw -Name 'a missing SSH settings file' -Pattern 'SSH settings file not found' -Action { Resolve-NasSsh -Path $config -NasHost '' -SshPort 0 }
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $inside = Join-Path $repo 'docker-compose.yml'
