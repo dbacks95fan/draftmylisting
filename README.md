@@ -3,8 +3,10 @@
 Turns a few photos into a scheduled eBay auction, from a chat with Claude or
 ChatGPT. A custom MCP server for one household, hosted on a Synology NAS.
 
-**Status:** walking skeleton. Sign-in and a `check_photo` test tool work end to
-end; listing features come next (see
+**Status:** prototype, tested against a stand-in for eBay. An assistant can draft
+an item from photos, price it, take the photos through a one-time link, and have
+eBay check it. Creating real listings is switched off until a scheduled auction
+and a safe cancel are proven live (see
 [`docs/implementation-plan.md`](docs/implementation-plan.md)).
 
 ## Run it locally
@@ -38,7 +40,8 @@ port in `C:\Sidecar\nas-ssh\.config`, as two lines: `Host <address>` and
    repo**, `C:\Sidecar\draftmylisting\runtime.env`, and fill in
    at least `DRAFTMYLISTING_PUBLIC_URL` (the `https://…:1519` address from step 3),
    `DRAFTMYLISTING_HOUSEHOLD_PASSWORD` (12+ characters) and the `EBAY_*`
-   production keys. Leave `DRAFTMYLISTING_DATA_DIR` empty; the container sets it.
+   production keys. Add your `DRAFTMYLISTING_POSTAL_CODE`, and leave
+   `DRAFTMYLISTING_CREATE_LISTINGS=off` for practice mode. Leave `DRAFTMYLISTING_DATA_DIR` empty; the container sets it.
 2. **Deploy** the committed code, uploading the settings the first time or
    whenever they change:
 

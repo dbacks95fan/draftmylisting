@@ -59,6 +59,7 @@ good_settings() {
 DRAFTMYLISTING_PUBLIC_URL=https://listings.example.net:1519
 DRAFTMYLISTING_HOUSEHOLD_PASSWORD=a-long-household-password
 DRAFTMYLISTING_HEALTH_PORT=8431
+DRAFTMYLISTING_POSTAL_CODE=85001
 EBAY_APP_ID=id
 EBAY_CLIENT_SECRET=secret
 EBAY_REFRESH_TOKEN=token
@@ -92,7 +93,9 @@ check "  and installs nothing" [ ! -e "$ROOT" ]
 
 for bad in "DRAFTMYLISTING_PUBLIC_URL=http://listings.example.net" \
 	"DRAFTMYLISTING_HOUSEHOLD_PASSWORD=short" \
-	"DRAFTMYLISTING_HOST=0.0.0.0"; do
+	"DRAFTMYLISTING_HOST=0.0.0.0" \
+	"DRAFTMYLISTING_POSTAL_CODE=8500" \
+	"DRAFTMYLISTING_CREATE_LISTINGS=yes"; do
 	good_settings
 	echo "$bad" >>"$SETTINGS"
 	STAGING=$(make_release src/server.ts)
@@ -144,6 +147,17 @@ check "fails" [ $? -ne 0 ]
 check "  and shows the container logs" grep -q "^compose .* logs --tail 40" "$CALLS"
 check "  and removes the staging folder" [ ! -e "$STAGING" ]
 check "  and keeps old images for investigating" no_prune
+
+echo "listing settings"
+good_settings
+sed -i '/POSTAL_CODE/d' "$SETTINGS"
+echo "DRAFTMYLISTING_CREATE_LISTINGS=on" >>"$SETTINGS"
+STAGING=$(make_release src/server.ts)
+run_install
+check "still deploys without a postal code" [ $? -eq 0 ]
+check "  and warns about it" grep -q "WARN  DRAFTMYLISTING_POSTAL_CODE is not set" "$TMP/out.log"
+check "warns that real listings will be created" grep -q "WARN  DRAFTMYLISTING_CREATE_LISTINGS is on" "$TMP/out.log"
+good_settings
 
 echo "images that cannot be pruned"
 STAGING=$(make_release src/server.ts)

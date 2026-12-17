@@ -124,6 +124,13 @@ export function openStore(dataDir: string): Store {
   return db;
 }
 
+/** Copies the postal code from the settings file, its home until it can be changed in chat. */
+export function setPostalCode(db: Store, postalCode: string | undefined): void {
+  db.prepare("UPDATE household_settings SET postal_code = ?").run(
+    postalCode ?? null,
+  );
+}
+
 /** The highest migration applied, for the health check. */
 export function schemaVersion(db: Store): number {
   const row = db

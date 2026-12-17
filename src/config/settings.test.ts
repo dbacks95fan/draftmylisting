@@ -57,6 +57,28 @@ describe("loadServerSettings", () => {
     );
   });
 
+  it("creates real listings only when told to with exactly on", () => {
+    const mode = (value?: string) =>
+      loadServerSettings({ ...BASE, DRAFTMYLISTING_CREATE_LISTINGS: value })
+        .createListings;
+    assert.equal(mode(), false);
+    assert.equal(mode(""), false);
+    assert.equal(mode("off"), false);
+    assert.equal(mode("on"), true);
+    for (const typo of ["On", "true", "yes", "of"]) {
+      assert.throws(() => mode(typo), /must be "on" or "off"/);
+    }
+  });
+
+  it("takes a 5-digit postal code, or none yet", () => {
+    const code = (value?: string) =>
+      loadServerSettings({ ...BASE, DRAFTMYLISTING_POSTAL_CODE: value })
+        .postalCode;
+    assert.equal(code(), undefined);
+    assert.equal(code("02134"), "02134");
+    assert.throws(() => code("2134"), /5-digit/);
+  });
+
   it("requires a data folder", () => {
     assert.throws(
       () => loadServerSettings({ ...BASE, DRAFTMYLISTING_DATA_DIR: "" }),

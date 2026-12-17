@@ -8,7 +8,7 @@
 # Called by scripts/deploy-synology.ps1. Three places on /volume2, none inside
 # another, so a deploy can replace the code without touching settings or data:
 #   code      /volume2/docker/draftmylisting/app
-#   data      /volume2/docker/draftmylisting/data        (database, logs)
+#   data      /volume2/docker/draftmylisting/data        (database, photos, logs)
 #   settings  /volume2/Sidecar/draftmylisting/runtime.env
 # The settings hold secrets, so they sit outside the docker shared folder.
 set -euo pipefail
@@ -60,6 +60,18 @@ for name in EBAY_APP_ID EBAY_CLIENT_SECRET EBAY_REFRESH_TOKEN; do
 	# The skeleton runs without eBay; dml health will report it.
 	[ -n "$(value_of "$name")" ] || warn "$name is not set; DraftMyListing will start but cannot reach eBay"
 done
+postal_code=$(value_of DRAFTMYLISTING_POSTAL_CODE)
+case "$postal_code" in
+[0-9][0-9][0-9][0-9][0-9]) ;;
+"") warn "DRAFTMYLISTING_POSTAL_CODE is not set; listings can't be submitted until it is" ;;
+*) fail "DRAFTMYLISTING_POSTAL_CODE must be a 5-digit US postal code" ;;
+esac
+create=$(value_of DRAFTMYLISTING_CREATE_LISTINGS)
+case "$create" in
+on) warn "DRAFTMYLISTING_CREATE_LISTINGS is on: submitting a draft creates a real eBay listing" ;;
+"" | off) ;;
+*) fail "DRAFTMYLISTING_CREATE_LISTINGS must be on or off (got '$create')" ;;
+esac
 if grep -q '/volume1' "$SETTINGS"; then
 	fail "$SETTINGS points at /volume1; everything for DraftMyListing lives on /volume2"
 fi
