@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import type { EbayConfig } from "./config.ts";
+import { ebayRequest } from "./http.ts";
 
 export interface UploadedImage {
   imageUrl: string;
@@ -22,6 +23,7 @@ export async function uploadImageFromFile(
   config: EbayConfig,
   accessToken: string,
   path: string,
+  fetchImpl?: typeof fetch,
 ): Promise<UploadedImage> {
   const contentType = CONTENT_TYPES[extname(path).toLowerCase()];
   if (contentType === undefined) {
@@ -35,19 +37,14 @@ export async function uploadImageFromFile(
     new Blob([await readFile(path)], { type: contentType }),
     basename(path),
   );
-  const response = await fetch(
+  return ebayRequest<UploadedImage>(
+    "eBay photo upload",
     `${config.mediaBaseUrl}/commerce/media/v1_beta/image/create_image_from_file`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
       body: form,
     },
+    fetchImpl,
   );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(
-      `eBay photo upload failed for ${basename(path)} (HTTP ${response.status}): ${text.slice(0, 2000)}`,
-    );
-  }
-  return JSON.parse(text) as UploadedImage;
 }

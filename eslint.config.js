@@ -12,6 +12,8 @@ const EBAY_CLIENTS = [
   "**/ebay/graphql.ts",
   "**/ebay/media.ts",
   "**/ebay/listing-safety.ts",
+  "**/ebay/listing-input.ts",
+  "**/ebay/http.ts",
 ];
 
 export default defineConfig(

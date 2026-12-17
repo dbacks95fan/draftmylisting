@@ -9,10 +9,13 @@ import {
   mcpAuthRouter,
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { HouseholdAuthProvider } from "../auth/household-auth.ts";
+import { Drafts } from "../drafts/drafts.ts";
+import type { EbayGateway } from "../ebay/gateway.ts";
 import type { Logger } from "../log/logger.ts";
 import { createMcpHandler } from "../mcp/server.ts";
 import { messageBody, sendPage, signInBody } from "../pages/page.ts";
 import type { Store } from "../store/db.ts";
+import { createUploadRouter } from "./upload.ts";
 
 /** The shared sign-in has no member names; the provider still needs one identity. */
 export const HOUSEHOLD_IDENTITY = "household";
@@ -23,6 +26,15 @@ export interface AppDeps {
   store: Store;
   logger: Logger;
   tokensCss: string;
+  ebay: EbayGateway;
+  photosDir: string;
+  /** Off means submitting only asks eBay to check a listing; nothing is created. */
+  createListings: boolean;
+}
+
+/** Upload links are secrets until used, so the log never shows them. */
+function loggablePath(path: string): string {
+  return path.replace(/^\/upload\/.+/i, "/upload/(link)");
 }
 
 export function createApp(deps: AppDeps): Express {
@@ -51,6 +63,8 @@ export function createApp(deps: AppDeps): Express {
   // DSM's reverse proxy is the one proxy in front.
   app.set("trust proxy", 1);
   app.use((req, res, next) => {
+    // Taken now: inside a mounted router, req.path loses the part that marks a link.
+    const path = loggablePath(req.path);
     res.on("finish", () => {
       const body = req.body as { method?: unknown } | undefined;
       deps.logger.log(
@@ -62,7 +76,7 @@ export function createApp(deps: AppDeps): Express {
         "http_request",
         {
           method: req.method,
-          path: req.path,
+          path,
           status: res.statusCode,
           // Risk R-8: record which MCP method drew a 4xx.
           mcp_method:
@@ -116,6 +130,14 @@ export function createApp(deps: AppDeps): Express {
     },
   );
 
+  const drafts = new Drafts({
+    store: deps.store,
+    ebay: deps.ebay,
+    photosDir: deps.photosDir,
+    createListings: deps.createListings,
+  });
+  app.use("/upload", createUploadRouter(drafts, deps.tokensCss));
+
   const requirePass = requireBearerAuth({
     verifier: provider,
     resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpUrl),
@@ -125,7 +147,13 @@ export function createApp(deps: AppDeps): Express {
     "/mcp",
     requirePass,
     express.json({ limit: "40mb" }),
-    createMcpHandler({ store: deps.store, logger: deps.logger }),
+    createMcpHandler({
+      store: deps.store,
+      logger: deps.logger,
+      drafts,
+      ebay: deps.ebay,
+      publicUrl: deps.publicUrl,
+    }),
   );
   // No server-initiated stream (SSE); clients use plain POSTs.
   app.all("/mcp", (_req, res) => {

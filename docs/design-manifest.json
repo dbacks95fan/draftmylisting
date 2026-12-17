@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "policy": { "fallback": "code-native" },
+  "screens": {
+    "SCR-CHAT-001": {
+      "name": "Clarifying questions",
+      "surface": "CHAT",
+      "feature": "FEAT-001",
+      "strategy": "code-native",
+      "source": "features/FEAT-001-list-from-photos/ui-design.md",
+      "states": { "covered": ["default", "condition-only"], "gaps": [] },
+      "contract_bindings": ["save_draft"]
+    },
+    "SCR-CHAT-003": {
+      "name": "Price and evidence",
+      "surface": "CHAT",
+      "feature": "FEAT-001",
+      "strategy": "code-native",
+      "source": "features/FEAT-001-list-from-photos/ui-design.md",
+      "states": {
+        "covered": ["sold-based", "asking-price"],
+        "gaps": ["no comparables (FEAT-006)"]
+      },
+      "contract_bindings": ["set_prices"]
+    },
+    "SCR-CHAT-004": {
+      "name": "Listing scheduled",
+      "surface": "CHAT",
+      "feature": "FEAT-001",
+      "strategy": "code-native",
+      "source": "features/FEAT-001-list-from-photos/ui-design.md",
+      "states": {
+        "covered": ["default", "warning present", "dry run"],
+        "gaps": ["done-with-draft question (FEAT-008)"]
+      },
+      "contract_bindings": ["submit_draft"]
+    },
+    "SCR-WEB-003": {
+      "name": "Upload photos",
+      "surface": "WEB",
+      "feature": "FEAT-001",
+      "strategy": "code-native",
+      "source": "features/FEAT-001-list-from-photos/ui-design.md",
+      "states": {
+        "covered": ["default", "over 12", "done", "link used or expired"],
+        "gaps": ["uploading"]
+      },
+      "contract_bindings": ["GET /upload/{token}", "POST /upload/{token}"]
+    }
+  }
+}

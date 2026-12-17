@@ -26,6 +26,7 @@ const COMPONENT_CSS =
   "label{display:block;font-size:var(--font-size-sm);font-weight:var(--font-weight-semibold);margin-bottom:var(--space-xs)}" +
   "input{width:100%;min-height:var(--size-touch-target);padding:0 var(--space-md);font:inherit;color:var(--color-text);" +
   "background:var(--color-bg);border:1px solid var(--color-border);border-radius:var(--radius-md)}" +
+  "input[type=file]{padding:var(--space-sm)}" +
   "button{width:100%;min-height:var(--size-touch-target);margin-top:var(--space-md);font:inherit;font-weight:var(--font-weight-semibold);" +
   "color:var(--color-on-primary);background:var(--color-primary);border:0;border-radius:var(--radius-md);cursor:pointer}" +
   "button:hover{background:var(--color-primary-hover)}" +
@@ -79,6 +80,31 @@ export function signInBody(
     `<input id="p" name="password" type="password" autocomplete="current-password" required>` +
     `<button type="submit">Sign in</button></form>`
   );
+}
+
+/** SCR-WEB-003: the one-time photo upload page. */
+export function uploadBody(
+  path: string,
+  itemTitle: string | undefined,
+  problem?: string,
+): string {
+  return (
+    `<h1>Add photos</h1>` +
+    (itemTitle === undefined ? "" : `<p>For: ${escapeHtml(itemTitle)}</p>`) +
+    `<p>Choose up to 12 photos. Pick the best overall photo first.</p>` +
+    (problem === undefined
+      ? ""
+      : `<div class="alert" role="alert">${escapeHtml(problem)}</div>`) +
+    `<form method="post" action="${escapeHtml(path)}" enctype="multipart/form-data">` +
+    `<label for="f">Photos</label>` +
+    // Only JPEG and PNG are offered, so phones that shoot HEIC can hand over a JPEG.
+    `<input id="f" name="photos" type="file" accept="image/jpeg,image/png" multiple required>` +
+    `<button type="submit">Send photos</button></form>`
+  );
+}
+
+export function successBody(heading: string, message: string): string {
+  return `<h1>${escapeHtml(heading)}</h1><div class="alert success" role="status">${escapeHtml(message)}</div>`;
 }
 
 export function messageBody(heading: string, message: string): string {

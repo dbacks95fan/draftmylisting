@@ -17,6 +17,10 @@ export interface ServerSettings {
   /** Holds the JSON log files. */
   logDir: string;
   householdPassword: string;
+  /** Where items ship from: a 5-digit US postal code. Listings can't be submitted without it. */
+  postalCode: string | undefined;
+  /** Whether submitting a draft creates a real eBay listing. Off unless set to "on". */
+  createListings: boolean;
   /** Every value from the settings file and the environment, for the eBay config. */
   all: Map<string, string>;
 }
@@ -38,6 +42,29 @@ function requirePort(
     );
   }
   return port;
+}
+
+function optionalPostalCode(value: string | undefined): string | undefined {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+  if (!/^\d{5}$/.test(value)) {
+    throw new Error(
+      "DRAFTMYLISTING_POSTAL_CODE must be a 5-digit US postal code.",
+    );
+  }
+  return value;
+}
+
+/** Anything but a clear "on" or "off" stops the server: a typo here must not go unnoticed. */
+function requireOnOff(name: string, value: string | undefined): boolean {
+  if (value === undefined || value === "" || value === "off") {
+    return false;
+  }
+  if (value === "on") {
+    return true;
+  }
+  throw new Error(`${name} must be "on" or "off", not "${value}".`);
 }
 
 function requirePublicUrl(value: string | undefined): URL {
@@ -103,6 +130,11 @@ export function loadServerSettings(
     dataDir,
     logDir: get("DRAFTMYLISTING_LOG_DIR") ?? `${dataDir}/logs`,
     householdPassword,
+    postalCode: optionalPostalCode(get("DRAFTMYLISTING_POSTAL_CODE")),
+    createListings: requireOnOff(
+      "DRAFTMYLISTING_CREATE_LISTINGS",
+      get("DRAFTMYLISTING_CREATE_LISTINGS"),
+    ),
     all,
   };
 }

@@ -15,6 +15,7 @@ auction under fixed safety rules. Read these before changing behavior:
 - [`docs/ux-foundations.md`](docs/ux-foundations.md): chat moments (SCR-CHAT) and pages (SCR-WEB)
 - [`docs/design.md`](docs/design.md) + [`docs/tokens.json`](docs/tokens.json): load before building any page; `tokens.json` is the value source
 - [`docs/implementation-plan.md`](docs/implementation-plan.md): features (FEAT-NNN) and build order
+- [`docs/features/`](docs/features/): each feature's technical design, UI design and tasks
 - [`docs/scaffold-notes.md`](docs/scaffold-notes.md): how the skeleton was built and what's stubbed
 
 ## Commands
@@ -37,6 +38,8 @@ Node 24 runs the `.ts` files directly; there is no build step.
 
 - **Only `src/ebay/` calls eBay.** Everything else uses `src/ebay/gateway.ts`.
   ESLint enforces this (ADR-004). Never weaken the rule.
+- **`DRAFTMYLISTING_CREATE_LISTINGS` stays off** until Sobe turns it on: off, submitting
+  only has eBay check a listing. Never change its default.
 - **Every listing create carries a start at least 24 hours out, and every
   validation sets `VALIDATE` explicitly.** eBay's default creates a live listing.
 - **Never change or cancel a live listing** (FR-LIST-013).
@@ -53,8 +56,8 @@ Node 24 runs the `.ts` files directly; there is no build step.
 - Settings come from the environment or the settings file named by
   `DRAFTMYLISTING_ENV_FILE`; never hard-code hosts, ports or secrets. Real
   settings files live outside the repo.
-- Logs are JSON lines with facts only: never passwords, tokens, photos or chat
-  text.
+- Logs are JSON lines with facts only: never passwords, tokens, upload links, photos or
+  chat text.
 - The repo is **public**: never commit the NAS address, emails or account names.
 - Database changes are new numbered migrations in `src/store/db.ts`; never edit
   a shipped one.
