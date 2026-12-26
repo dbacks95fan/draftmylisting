@@ -28,6 +28,7 @@ auction under fixed safety rules. Read these before changing behavior:
 | `npm run coverage` | Tests with a coverage report (report-only, ADR-011) |
 | `npm start` | Run the server (needs the settings in `.env.example`) |
 | `npm run dml -- health` | Admin health check against a running server |
+| `node src/cli/check-ebay.ts <settings file> <photo>` | Has the real eBay validate a sample auction; creates nothing (live eBay call: needs Sobe's OK) |
 | `bash scripts/tests/test-install-on-nas.sh` | Tests the NAS install script with stub docker and curl |
 | `pwsh -File scripts/tests/check-powershell.ps1` | Lints and format-checks the PowerShell scripts (PSScriptAnalyzer) and tests the deploy helpers |
 | `.\scripts\deploy-synology.ps1` | Deploy to the NAS (from Windows; needs Sobe's go-ahead) |

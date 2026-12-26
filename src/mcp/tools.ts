@@ -584,7 +584,7 @@ const TOOLS: ListingTool[] = [
         ? {
             outcome: "scheduled",
             ...result,
-            next_step: `${tell} Give them the link, and say they can still change it on eBay, in Seller Hub, before it goes live.`,
+            next_step: `${tell} Give them the link, and say that until it goes live they can see it and still change it on eBay, in Seller Hub under Listings, Scheduled. Warn them never to remove its schedule: that starts the listing at once.`,
           }
         : {
             outcome: "checked_only",
