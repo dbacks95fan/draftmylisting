@@ -29,6 +29,16 @@ DRAFTMYLISTING_ENV_FILE=/path/to/runtime.env npm start
 The MCP endpoint is `<public URL>/mcp`. `npm run dml -- health` checks a running
 server and the eBay connection.
 
+## Check with the real eBay first
+
+Before deploying, have eBay check a sample auction with the real keys. This
+uploads one photo to eBay's picture hosting and never creates a listing. It
+needs Node 24 but no `npm ci`:
+
+```powershell
+node src\cli\check-ebay.ts C:\Sidecar\draftmylisting\runtime.env C:\path\to\photo.jpg
+```
+
 ## Deploy to the NAS
 
 From the Windows workstation, with the NAS SSH key at `%USERPROFILE%\.ssh\nas_key`
